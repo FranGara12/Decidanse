@@ -39,8 +39,8 @@ try {
 
 // ⚠️ CONFIGURACIÓN MANUAL DE SUPABASE:
 // Si abres el index.html directamente y quieres conectar Supabase, pega tus credenciales aquí:
-if (!supabaseUrl) supabaseUrl = ""; // PEGA TU URL DE SUPABASE AQUÍ
-if (!supabaseAnonKey) supabaseAnonKey = ""; // PEGA TU ANON KEY AQUÍ
+if (!supabaseUrl) supabaseUrl = "https://tpxxgdbnvltruopyybdc.supabase.co"; // PEGA TU URL DE SUPABASE AQUÍ
+if (!supabaseAnonKey) supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRweHhnZGJudmx0cnVvcHl5YmRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc1MzA0NTksImV4cCI6MjEwMzEwNjQ1OX0.f6LI33PXy3mnnqQXVdMxfxT6FDiJ-IdM7Zt1p18W3WY"; // PEGA TU ANON KEY AQUÍ
 
 const isSupabaseConfigured = !!(supabaseUrl && supabaseAnonKey && window.supabase);
 let supabase = null;
