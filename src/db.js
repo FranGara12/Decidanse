@@ -1,6 +1,6 @@
 // db.js - Abstracción de base de datos para la aplicación
 // Soporta tanto localStorage (Modo Offline/Local) como Supabase (Modo Cloud en Tiempo Real).
-// Compatible con carga directa de archivo (sin servidor de desarrollo).
+// Implementación defensiva con try-catch y fallback automático a localStorage en caso de fallos de red o base de datos.
 
 const STORAGE_KEYS = {
   AVAILABILITY: 'decidanse_availability_v2',
@@ -37,8 +37,7 @@ try {
   // Ignorar: esto ocurre cuando se carga directamente con file://
 }
 
-// ⚠️ CONFIGURACIÓN MANUAL DE SUPABASE:
-// Si abres el index.html directamente y quieres conectar Supabase, pega tus credenciales aquí:
+// CONFIGURACIÓN MANUAL DE SUPABASE:
 if (!supabaseUrl) supabaseUrl = "https://tpxxgdbnvltruopyybdc.supabase.co"; // PEGA TU URL DE SUPABASE AQUÍ
 if (!supabaseAnonKey) supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRweHhnZGJudmx0cnVvcHl5YmRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc1MzA0NTksImV4cCI6MjEwMzEwNjQ1OX0.f6LI33PXy3mnnqQXVdMxfxT6FDiJ-IdM7Zt1p18W3WY"; // PEGA TU ANON KEY AQUÍ
 
@@ -63,15 +62,19 @@ function notifySubscribers() {
 
 // Configurar canales en tiempo real si Supabase está activo
 if (isSupabaseConfigured && supabase) {
-  supabase
-    .channel('schema-db-changes')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'availability' }, () => notifySubscribers())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'activities' }, () => notifySubscribers())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'votes' }, () => notifySubscribers())
-    .subscribe();
+  try {
+    supabase
+      .channel('schema-db-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'availability' }, () => notifySubscribers())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'activities' }, () => notifySubscribers())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'votes' }, () => notifySubscribers())
+      .subscribe();
+  } catch (err) {
+    console.error('Error al suscribir canales de tiempo real:', err);
+  }
 }
 
-// Helper para formatear fechas a YYYY-MM-DD (Expuesto globalmente)
+// Helper para formatear fechas a YYYY-MM-DD
 window.formatDateISO = function(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -79,33 +82,14 @@ window.formatDateISO = function(date) {
   return `${year}-${month}-${day}`;
 };
 
-// Crear y exponer el objeto db global
+// Objeto db global
 window.db = {
   // Inicialización de la base de datos
   async init() {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        // Verificar si la tabla 'friends' tiene datos, de lo contrario sembrarla
-        const { data: dbFriends } = await supabase.from('friends').select('*');
-        if (!dbFriends || dbFriends.length === 0) {
-          await supabase.from('friends').insert(FRIENDS);
-        } else {
-          // Asegurar colores correctos en la nube
-          for (const f of FRIENDS) {
-            await supabase.from('friends').update({ color: f.color }).eq('id', f.id);
-          }
-        }
-      } catch (err) {
-        console.error('Error al inicializar Supabase:', err);
-      }
-      return;
-    }
-
-    // Inicialización del fallback local
+    // Inicializar siempre localStorage primero para tener listos los datos locales de prueba
     if (!localStorage.getItem(STORAGE_KEYS.AVAILABILITY)) {
       const initialAvailability = {};
       const today = new Date();
-
       const getTargetDate = (dayOffsetFromToday) => {
         const d = new Date();
         d.setDate(today.getDate() + dayOffsetFromToday);
@@ -113,7 +97,7 @@ window.db = {
       };
 
       const date1 = getTargetDate(2); // Pasado mañana
-      const date2 = getTargetDate(3); // Sábado de esta semana
+      const date2 = getTargetDate(3); // Sábado
 
       initialAvailability[date1] = {
         fran: { manana: false, tarde: true, noche: true },
@@ -153,13 +137,36 @@ window.db = {
       ];
       localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(initialActivities));
     }
+
+    // Inicializar Supabase si está disponible
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: dbFriends, error } = await supabase.from('friends').select('*');
+        if (error) throw error;
+        if (!dbFriends || dbFriends.length === 0) {
+          await supabase.from('friends').insert(FRIENDS);
+        } else {
+          // Asegurar colores actualizados
+          for (const f of FRIENDS) {
+            await supabase.from('friends').update({ color: f.color }).eq('id', f.id);
+          }
+        }
+      } catch (err) {
+        console.warn('Supabase no pudo ser inicializado (posiblemente no existan las tablas aún). Usando modo local.', err.message);
+      }
+    }
   },
 
   // Obtener amigos
   async getFriends() {
     if (isSupabaseConfigured && supabase) {
-      const { data } = await supabase.from('friends').select('*');
-      return data && data.length > 0 ? data : FRIENDS;
+      try {
+        const { data, error } = await supabase.from('friends').select('*');
+        if (error) throw error;
+        if (data && data.length > 0) return data;
+      } catch (err) {
+        console.warn('Error al leer amigos en Supabase, usando locales:', err.message);
+      }
     }
     return FRIENDS;
   },
@@ -167,23 +174,28 @@ window.db = {
   // Obtener disponibilidad
   async getAvailability() {
     if (isSupabaseConfigured && supabase) {
-      const avail = {};
-      const { data } = await supabase.from('availability').select('*').eq('is_available', true);
-      if (data) {
-        data.forEach(row => {
-          const dateStr = row.availability_date;
-          if (!avail[dateStr]) {
-            avail[dateStr] = {};
-            FRIENDS.forEach(f => {
-              avail[dateStr][f.id] = { manana: false, tarde: false, noche: false };
-            });
-          }
-          if (avail[dateStr][row.friend_id]) {
-            avail[dateStr][row.friend_id][row.time_slot] = true;
-          }
-        });
+      try {
+        const avail = {};
+        const { data, error } = await supabase.from('availability').select('*').eq('is_available', true);
+        if (error) throw error;
+        if (data) {
+          data.forEach(row => {
+            const dateStr = row.availability_date;
+            if (!avail[dateStr]) {
+              avail[dateStr] = {};
+              FRIENDS.forEach(f => {
+                avail[dateStr][f.id] = { manana: false, tarde: false, noche: false };
+              });
+            }
+            if (avail[dateStr][row.friend_id]) {
+              avail[dateStr][row.friend_id][row.time_slot] = true;
+            }
+          });
+        }
+        return avail;
+      } catch (err) {
+        console.warn('Error al leer disponibilidad en Supabase, usando local:', err.message);
       }
-      return avail;
     }
 
     const data = localStorage.getItem(STORAGE_KEYS.AVAILABILITY);
@@ -193,20 +205,26 @@ window.db = {
   // Alternar disponibilidad
   async toggleAvailability(friendId, dateStr, slot) {
     if (isSupabaseConfigured && supabase) {
-      const currentAvail = await this.getAvailability();
-      const currentVal = currentAvail[dateStr]?.[friendId]?.[slot] || false;
-      const nextVal = !currentVal;
+      try {
+        const currentAvail = await this.getAvailability();
+        const currentVal = currentAvail[dateStr]?.[friendId]?.[slot] || false;
+        const nextVal = !currentVal;
 
-      await supabase.from('availability').upsert({
-        friend_id: friendId,
-        availability_date: dateStr,
-        time_slot: slot,
-        is_available: nextVal
-      }, { onConflict: 'friend_id,availability_date,time_slot' });
+        const { error } = await supabase.from('availability').upsert({
+          friend_id: friendId,
+          availability_date: dateStr,
+          time_slot: slot,
+          is_available: nextVal
+        }, { onConflict: 'friend_id,availability_date,time_slot' });
 
-      return this.getAvailability();
+        if (error) throw error;
+        return this.getAvailability();
+      } catch (err) {
+        console.warn('Error al guardar disponibilidad en Supabase, cayendo a local:', err.message);
+      }
     }
 
+    // Fallback Local
     const avail = await this.getAvailability();
     if (!avail[dateStr]) {
       avail[dateStr] = {};
@@ -224,56 +242,70 @@ window.db = {
   // Obtener actividades
   async getActivities() {
     if (isSupabaseConfigured && supabase) {
-      const { data: dbActs } = await supabase
-        .from('activities')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      const { data: dbVotes } = await supabase.from('votes').select('*');
+      try {
+        const { data: dbActs, error: errActs } = await supabase
+          .from('activities')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (errActs) throw errActs;
+        
+        const { data: dbVotes, error: errVotes } = await supabase.from('votes').select('*');
+        if (errVotes) throw errVotes;
 
-      const acts = dbActs || [];
-      const votesMap = {};
+        const acts = dbActs || [];
+        const votesMap = {};
 
-      if (dbVotes) {
-        dbVotes.forEach(v => {
-          if (!votesMap[v.activity_id]) votesMap[v.activity_id] = {};
-          votesMap[v.activity_id][v.friend_id] = v.vote_type;
-        });
+        if (dbVotes) {
+          dbVotes.forEach(v => {
+            if (!votesMap[v.activity_id]) votesMap[v.activity_id] = {};
+            votesMap[v.activity_id][v.friend_id] = v.vote_type;
+          });
+        }
+
+        return acts.map(a => ({
+          id: a.id,
+          title: a.title,
+          description: a.description,
+          proposed_by: a.proposed_by,
+          votes: votesMap[a.id] || {},
+          created_at: a.created_at
+        }));
+      } catch (err) {
+        console.warn('Error al leer actividades en Supabase, usando local:', err.message);
       }
-
-      return acts.map(a => ({
-        id: a.id,
-        title: a.title,
-        description: a.description,
-        proposed_by: a.proposed_by,
-        votes: votesMap[a.id] || {},
-        created_at: a.created_at
-      }));
     }
 
     const data = localStorage.getItem(STORAGE_KEYS.ACTIVITIES);
     return JSON.parse(data || '[]');
   },
 
-  // Agregar actividad
+  // Agregar actividad sugerida
   async addActivity(title, description, proposedBy) {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.from('activities').insert({
-        title,
-        description,
-        proposed_by: proposedBy
-      }).select().single();
+      try {
+        const { data, error } = await supabase.from('activities').insert({
+          title,
+          description,
+          proposed_by: proposedBy
+        }).select().single();
 
-      if (data) {
-        await supabase.from('votes').insert({
-          activity_id: data.id,
-          friend_id: proposedBy,
-          vote_type: 'up'
-        });
+        if (error) throw error;
+
+        if (data) {
+          // Autovoto del creador
+          await supabase.from('votes').insert({
+            activity_id: data.id,
+            friend_id: proposedBy,
+            vote_type: 'up'
+          });
+        }
+        return data;
+      } catch (err) {
+        console.warn('Error al agregar actividad en Supabase, cayendo a local:', err.message);
       }
-      return data;
     }
 
+    // Fallback Local
     const activities = await this.getActivities();
     const newActivity = {
       id: 'act-' + Math.random().toString(36).substr(2, 9),
@@ -290,32 +322,42 @@ window.db = {
     return newActivity;
   },
 
-  // Votar actividad
+  // Votar una actividad
   async voteActivity(activityId, friendId, voteType) {
     if (isSupabaseConfigured && supabase) {
-      const { data: existing } = await supabase
-        .from('votes')
-        .select('*')
-        .eq('activity_id', activityId)
-        .eq('friend_id', friendId)
-        .maybeSingle();
+      try {
+        const { data: existing, error: errExist } = await supabase
+          .from('votes')
+          .select('*')
+          .eq('activity_id', activityId)
+          .eq('friend_id', friendId)
+          .maybeSingle();
 
-      if (existing) {
-        if (existing.vote_type === voteType) {
-          await supabase.from('votes').delete().eq('id', existing.id);
+        if (errExist) throw errExist;
+
+        if (existing) {
+          if (existing.vote_type === voteType) {
+            const { error } = await supabase.from('votes').delete().eq('id', existing.id);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase.from('votes').update({ vote_type: voteType }).eq('id', existing.id);
+            if (error) throw error;
+          }
         } else {
-          await supabase.from('votes').update({ vote_type: voteType }).eq('id', existing.id);
+          const { error } = await supabase.from('votes').insert({
+            activity_id: activityId,
+            friend_id: friendId,
+            vote_type: voteType
+          });
+          if (error) throw error;
         }
-      } else {
-        await supabase.from('votes').insert({
-          activity_id: activityId,
-          friend_id: friendId,
-          vote_type: voteType
-        });
+        return this.getActivities();
+      } catch (err) {
+        console.warn('Error al votar en Supabase, cayendo a local:', err.message);
       }
-      return this.getActivities();
     }
 
+    // Fallback Local
     const activities = await this.getActivities();
     const actIndex = activities.findIndex(a => a.id === activityId);
     if (actIndex > -1) {
@@ -335,10 +377,16 @@ window.db = {
   // Eliminar actividad
   async deleteActivity(activityId) {
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('activities').delete().eq('id', activityId);
-      return this.getActivities();
+      try {
+        const { error } = await supabase.from('activities').delete().eq('id', activityId);
+        if (error) throw error;
+        return this.getActivities();
+      } catch (err) {
+        console.warn('Error al eliminar actividad en Supabase, cayendo a local:', err.message);
+      }
     }
 
+    // Fallback Local
     let activities = await this.getActivities();
     activities = activities.filter(a => a.id !== activityId);
     localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(activities));

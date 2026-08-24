@@ -63,6 +63,14 @@ async function initApp() {
   showSyncing('Cargando datos...');
   await db.init();
   friends = await db.getFriends();
+  if (!friends || friends.length === 0) {
+    friends = [
+      { id: 'fran', name: 'Fran', color: '#10b981' },
+      { id: 'javi', name: 'Javi', color: '#ec4899' },
+      { id: 'benja', name: 'Benja', color: '#eab308' },
+      { id: 'lucas', name: 'Lucas', color: '#3b82f6' }
+    ];
+  }
   availability = await db.getAvailability();
   activities = await db.getActivities();
 
@@ -384,7 +392,7 @@ function renderMatches() {
     if (isPerfect) {
       matchMetaText = '¡Todos están libres! 🙌';
     } else {
-      matchMetaText = `Falta solo: <strong>${match.missingFriend.name}</strong> 😕`;
+      matchMetaText = `Falta solo: <strong>${match.missingFriend ? match.missingFriend.name : 'Alguien'}</strong> 😕`;
     }
 
     const friendlyDateLabel = formatFriendlyDate(match.dateStr).split(',')[1].trim(); // "5 de Septiembre de 2026"
