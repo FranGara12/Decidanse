@@ -1,5 +1,5 @@
 // main.js - Lógica principal del Coordinador de Juntadas
-// Accede a db, SLOTS y formatDateISO desde el ámbito global (window) configurado en db.js
+import { db, SLOTS, formatDateISO } from './db.js';
 
 // Estado de la aplicación
 let friends = [];

@@ -148,10 +148,7 @@
       <span id="sync-text">Sincronizando...</span>
     </div>
 
-    <!-- Cargar Supabase desde CDN para evitar CORS local y soportar doble-clic -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <!-- Cargar scripts en orden secuencial no modular -->
-    <script src="src/db.js"></script>
-    <script src="src/main.js"></script>
+    <!-- Carga como módulo nativo ES6 para compatibilidad con Vite -->
+    <script type="module" src="src/main.js"></script>
   </body>
 </html>

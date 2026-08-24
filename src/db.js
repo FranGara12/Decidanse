@@ -2,6 +2,8 @@
 // Soporta tanto localStorage (Modo Offline/Local) como Supabase (Modo Cloud en Tiempo Real).
 // Implementación defensiva con try-catch y fallback automático a localStorage en caso de fallos de red o base de datos.
 
+import { createClient } from '@supabase/supabase-js';
+
 const STORAGE_KEYS = {
   AVAILABILITY: 'decidanse_availability_v2',
   ACTIVITIES: 'decidanse_activities_v2'
@@ -15,44 +17,29 @@ const FRIENDS = [
   { id: 'lucas', name: 'Lucas', color: '#3b82f6' }  // Azul
 ];
 
-// Hacer SLOTS accesible globalmente
-window.SLOTS = [
+// Turnos disponibles
+export const SLOTS = [
   { id: 'manana', label: 'Mañana', hours: '9:00 - 13:00' },
   { id: 'tarde', label: 'Tarde', hours: '13:00 - 19:00' },
   { id: 'noche', label: 'Noche', hours: '19:00 - 02:00' }
 ];
 
 // Obtener credenciales de Supabase
-let supabaseUrl = "";
-let supabaseAnonKey = "";
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "https://tpxxgdbnvltruopyybdc.supabase.co"; 
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRweHhnZGJudmx0cnVvcHl5YmRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc1MzA0NTksImV4cCI6MjEwMzEwNjQ1OX0.f6LI33PXy3mnnqQXVdMxfxT6FDiJ-IdM7Zt1p18W3WY";
 
-// Intentar leer de Vite de forma segura sin provocar errores de sintaxis en el navegador directo
-try {
-  const env = eval("import.meta.env");
-  if (env) {
-    supabaseUrl = env.VITE_SUPABASE_URL || "";
-    supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || "";
-  }
-} catch (e) {
-  // Ignorar: esto ocurre cuando se carga directamente con file://
-}
-
-// CONFIGURACIÓN MANUAL DE SUPABASE:
-if (!supabaseUrl) supabaseUrl = "https://tpxxgdbnvltruopyybdc.supabase.co"; // PEGA TU URL DE SUPABASE AQUÍ
-if (!supabaseAnonKey) supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRweHhnZGJudmx0cnVvcHl5YmRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc1MzA0NTksImV4cCI6MjEwMzEwNjQ1OX0.f6LI33PXy3mnnqQXVdMxfxT6FDiJ-IdM7Zt1p18W3WY"; // PEGA TU ANON KEY AQUÍ
-
-const isSupabaseConfigured = !!(supabaseUrl && supabaseAnonKey && window.supabase);
+const isSupabaseConfigured = !!(supabaseUrl && supabaseAnonKey);
 let supabase = null;
 
 if (isSupabaseConfigured) {
   try {
-    supabase = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+    supabase = createClient(supabaseUrl, supabaseAnonKey);
     console.log('⚡ Conectado a Supabase en modo tiempo real.');
   } catch (err) {
     console.error('Error al inicializar cliente de Supabase:', err);
   }
 } else {
-  console.log('📦 Supabase no configurado o CDN offline. Utilizando localStorage como fallback local.');
+  console.log('📦 Supabase no configurado. Utilizando localStorage como fallback local.');
 }
 
 const subscribers = [];
@@ -75,15 +62,15 @@ if (isSupabaseConfigured && supabase) {
 }
 
 // Helper para formatear fechas a YYYY-MM-DD
-window.formatDateISO = function(date) {
+export function formatDateISO(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-};
+}
 
-// Objeto db global
-window.db = {
+// Objeto db exportado
+export const db = {
   // Inicialización de la base de datos
   async init() {
     // Inicializar siempre localStorage primero para tener listos los datos locales de prueba
@@ -93,7 +80,7 @@ window.db = {
       const getTargetDate = (dayOffsetFromToday) => {
         const d = new Date();
         d.setDate(today.getDate() + dayOffsetFromToday);
-        return window.formatDateISO(d);
+        return formatDateISO(d);
       };
 
       const date1 = getTargetDate(2); // Pasado mañana
